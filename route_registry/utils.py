@@ -1,14 +1,43 @@
 import base64
 import getpass
 import hashlib
+import pendulum
 from cryptography.hazmat.primitives.asymmetric.rsa import (
     generate_private_key as rsa_generate_private_key,
     RSAPublicKey,
     RSAPrivateKey,
 )
 from cryptography.hazmat.primitives import serialization
+from functools import lru_cache, wraps
 from secrets import token_urlsafe
 from urllib.parse import urljoin as lib_urljoin
+
+
+def timed_lru_cache(lifetime_seconds: int = 300, maxsize: int = 128):
+    """LRU cache decorator with time-based expiration.
+
+    Args:
+        lifetime_seconds: Cache lifetime in seconds
+        maxsize: Maximum cache size
+
+    Returns:
+        Decorated function with timed cache
+    """
+    def wrapper_cache(func):
+        func = lru_cache(maxsize=maxsize)(func)
+        func.expiration = pendulum.now().add(seconds=lifetime_seconds)
+
+        @wraps(func)
+        def wrapped_func(*args, **kwargs):
+            if pendulum.now() >= func.expiration:
+                func.cache_clear()
+                func.expiration = pendulum.now().add(seconds=lifetime_seconds)
+
+            return func(*args, **kwargs)
+
+        return wrapped_func
+
+    return wrapper_cache
 
 
 def make_token(nbytes: int = 32) -> str:

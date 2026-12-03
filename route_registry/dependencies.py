@@ -214,6 +214,9 @@ class PikoJWTAuthenticator(BaseJWTAuthenticator):
     jwks: KeySet
     lifespan: int = field(kw_only=True)
 
+    def __hash__(self):
+        return hash(self.__class__.__name__)
+
     @lifespan.default
     def _lifespan(self):
         return self.config.get("lifespan", 300)
@@ -270,6 +273,9 @@ class UserJWTAuthenticator(BaseJWTAuthenticator, BaseUserAuthDependency):
 
     UOW: BaseUOW
     jwks: KeySet = field(default=None, kw_only=True)
+
+    def __hash__(self):
+        return hash(self.__class__.__name__)
 
     def get_jwks(self) -> KeySet:
         """Get JWKS - use in-memory jwks if provided, otherwise fetch remotely.

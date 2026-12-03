@@ -206,17 +206,11 @@ class PikoJWTAuthenticator(BaseJWTAuthenticator):
     """JWT authenticator for Piko tunnel authentication.
 
     Validates Piko-issued JWTs using in-memory JWKS and returns Route objects.
-    Used by the /jwt rotation endpoint.
     """
 
     UOW: BaseUOW
     task_proxy: TaskProxy
     jwks: KeySet
-    lifespan: int = field(kw_only=True)
-
-    @lifespan.default
-    def _lifespan(self):
-        return self.config.get("lifespan", 300)
 
     def get_jwks(self) -> KeySet:
         """Get JWKS - always use in-memory jwks for Piko.

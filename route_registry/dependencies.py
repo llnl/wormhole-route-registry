@@ -57,6 +57,37 @@ class AdminTokenAuthenticator:
             return get_admin_token(uow, x_token)
 
 
+@define
+class AuthenticatorFactoryException(Exception):
+    """AuthenticatorFactory base exception."""
+
+    msg: str
+
+
+@define
+class AuthenticatorNotFound(AuthenticatorFactoryException):
+    """Authenticator not found exception."""
+
+    pass
+
+
+@define
+class BaseUserAuthDependency:
+    UOW: BaseUOW
+    config: dict
+
+    def __call__(self, request: Request) -> User:
+        raise NotImplementedError()
+
+    def setup(self, app: FastAPI) -> None:
+        """Apply additional setup required for the authenticator to work.
+
+        This hook allows for configuring middleware, routing or exception handlers
+        that cannot otherwise be performed on initializing the class.
+        """
+        pass
+
+
 @define(slots=False)
 class BaseJWTAuthenticator:
     """Base class for JWT authentication.
@@ -351,37 +382,6 @@ class TokenServiceAuthenticator:
                 return uow.entity_repo.get_user(uid)
         except NotFound:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED)
-
-
-@define
-class AuthenticatorFactoryException(Exception):
-    """AuthenticatorFactory base exception."""
-
-    msg: str
-
-
-@define
-class AuthenticatorNotFound(AuthenticatorFactoryException):
-    """Authenticator not found exception."""
-
-    pass
-
-
-@define
-class BaseUserAuthDependency:
-    UOW: BaseUOW
-    config: dict
-
-    def __call__(self, request: Request) -> User:
-        raise NotImplementedError()
-
-    def setup(self, app: FastAPI) -> None:
-        """Apply additional setup required for the authenticator to work.
-
-        This hook allows for configuring middleware, routing or exception handlers
-        that cannot otherwise be performed on initializing the class.
-        """
-        pass
 
 
 @define

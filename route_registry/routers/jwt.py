@@ -2,12 +2,17 @@ from fastapi import APIRouter, Depends
 from typing import Annotated
 
 from ..celery import TaskProxy
-from ..dependencies import JWTAuthenticator
-from ..models import Status
+from ..dependencies import PikoJWTAuthenticator
+from ..models import JWTConfig, Status
 from ..services import create_piko_jwt
 
 
-def make_router(jwt_auth: JWTAuthenticator, task_proxy: TaskProxy, url_config: dict):
+def make_router(
+    jwt_auth: PikoJWTAuthenticator,
+    task_proxy: TaskProxy,
+    url_config: dict,
+    jwt_config: JWTConfig,
+):
     router = APIRouter(prefix="/jwt")
     authz_path = url_config["authorization_path"]
 
@@ -16,6 +21,6 @@ def make_router(jwt_auth: JWTAuthenticator, task_proxy: TaskProxy, url_config: d
         if route.status is Status.DOWN:
             task_proxy.update_route.delay(route.id, authz_path)
 
-        return {"jwt": create_piko_jwt(route, jwt_auth.jwt_config)}
+        return {"jwt": create_piko_jwt(route, jwt_config)}
 
     return router

@@ -250,7 +250,6 @@ def piko_jwt_config(jwt_config):
     """Configuration for PikoJWTAuthenticator."""
     return {
         "leeway": 43200,
-        "lifespan": 300,
     }
 
 

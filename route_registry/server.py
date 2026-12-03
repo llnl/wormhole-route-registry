@@ -90,7 +90,10 @@ def make_app(UOW, config: dict, task_proxy: TaskProxy) -> FastAPIOffline:
     # import routers
     api_version = config["API_VERSION"]
     endpoints = [
-        Endpoint(api_version, make_jwt_router(piko_jwt_auth, task_proxy, url_config)),
+        Endpoint(
+            api_version,
+            make_jwt_router(piko_jwt_auth, task_proxy, url_config, jwt_config),
+        ),
         Endpoint(
             api_version, make_well_known_router(jwt_config.jwks), prefix="", versions=[]
         ),

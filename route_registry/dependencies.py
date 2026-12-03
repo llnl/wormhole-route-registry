@@ -212,6 +212,9 @@ class PikoJWTAuthenticator(BaseJWTAuthenticator):
     task_proxy: TaskProxy
     jwks: KeySet
 
+    def __hash__(self):
+        return hash(self.__class__.__name__)
+
     def get_jwks(self) -> KeySet:
         """Get JWKS - always use in-memory jwks for Piko.
 
@@ -264,6 +267,9 @@ class UserJWTAuthenticator(BaseJWTAuthenticator, BaseUserAuthDependency):
 
     UOW: BaseUOW
     jwks: KeySet = field(default=None, kw_only=True)
+
+    def __hash__(self):
+        return hash(self.__class__.__name__)
 
     def get_jwks(self) -> KeySet:
         """Get JWKS - use in-memory jwks if provided, otherwise fetch remotely.

@@ -18,7 +18,7 @@ from urllib.parse import unquote
 from typing import Annotated
 
 from .celery import TaskProxy
-from .models import JWTConfig, VerificationStatus, User, Route, AdminRole, AdminToken
+from .models import VerificationStatus, User, Route, AdminRole, AdminToken
 from .store.repository import NotFound
 from .service.uow import BaseUOW
 from .services import (
@@ -368,8 +368,7 @@ class TokenServiceAuthenticator:
             HTTPError,
             InvalidJSONError,
             KeyError,
-            InvalidClaimError,
-            MissingClaimError,
+            JoseError,
         ):
             # TODO: log specific error here
             raise HTTPException(

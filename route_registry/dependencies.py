@@ -3,13 +3,14 @@ import requests
 
 from requests.exceptions import HTTPError, InvalidJSONError
 from functools import wraps
+from types import MethodType
 
 from fastapi import FastAPI, Request, HTTPException, Header, APIRouter, status
 from fastapi.responses import RedirectResponse
 from attrs import define, field
 from joserfc import jwt
 from joserfc.jwk import KeySet
-from joserfc.errors import InvalidClaimError, MissingClaimError, ExpiredTokenError
+from joserfc.errors import JoseError
 from authlib.integrations.starlette_client import StarletteOAuth2App, OAuth
 from starlette.middleware.sessions import SessionMiddleware
 from urllib.parse import unquote
@@ -24,7 +25,7 @@ from .services import (
     validate_admin_token,
     get_admin_token,
 )
-from .utils import get_local_username
+from .utils import get_local_username, timed_lru_cache
 
 logger = logging.getLogger(__name__)
 
@@ -56,48 +57,161 @@ class AdminTokenAuthenticator:
             return get_admin_token(uow, x_token)
 
 
-@define
-class JWTAuthenticator:
+@define(slots=False)
+class BaseJWTAuthenticator:
+    """Base class for JWT authentication.
+
+    Handles core JWT validation logic including JWKS fetching (or in-memory),
+    signature verification, and claims validation. Subclasses override
+    __call__() to transform validated claims into domain objects.
+    """
+
     config: dict
-    UOW: BaseUOW
-    jwt_config: JWTConfig
-    task_proxy: TaskProxy
-    leeway: int = field()
-    lifespan: int = field()
-    claims_registry: jwt.JWTClaimsRegistry = field()
+    jwks_url: str = field(kw_only=True)
+    jwks_cache_ttl: int = field(kw_only=True)
+    leeway: int = field(kw_only=True)
+    claims_registry: jwt.JWTClaimsRegistry = field(kw_only=True)
+
+    def __hash__(self):
+        return hash(self.__class__.__name__)
+
+    @jwks_url.default
+    def _jwks_url(self):
+        return self.config.get("jwks_url", "")
+
+    @jwks_cache_ttl.default
+    def _jwks_cache_ttl(self):
+        return self.config.get("jwks_cache_ttl", 300)
 
     @leeway.default
     def _leeway(self):
         return self.config.get("leeway", 43_200)
 
-    @lifespan.default
-    def _lifespan(self):
-        return self.config.get("lifespan", self.jwt_config.lifespan)
-
     @claims_registry.default
     def _claims_registry(self):
-        return jwt.JWTClaimsRegistry(
-            sub={"essential": True},
-            leeway=self.leeway,
+        """Build claims registry with optional aud/iss validation.
+
+        Checks config for 'issuer' and 'audience' to enable validation.
+        This allows different authenticator instances to have different
+        validation requirements (e.g., strict for oauth2-proxy, relaxed for users).
+        """
+        options = {"sub": {"essential": True}, "leeway": self.leeway}
+
+        # Optional issuer validation
+        if iss := self.config.get("issuer"):
+            options["iss"] = {"essential": True, "value": iss}
+
+        # Optional audience validation (can be string or list)
+        if aud := self.config.get("audience"):
+            options["aud"] = {
+                "essential": True,
+                "values": aud if isinstance(aud, list) else [aud],
+            }
+
+        return jwt.JWTClaimsRegistry(**options)
+
+    def __attrs_post_init__(self):
+        """Attrs post init - wrap get_jwks with timed cache."""
+        wrapped = MethodType(
+            timed_lru_cache(self.jwks_cache_ttl)(self.__class__.get_jwks), self
         )
+        object.__setattr__(self, "get_jwks", wrapped)
 
-    def __hash__(self):
-        return hash(self.__class__.__name__)
+    def get_jwks(self) -> KeySet:
+        """Fetch JWKS from remote URL.
 
-    async def __call__(self, x_jwt: Annotated[str, Header()]) -> Route:
-        """Performs jwt rotation via existing jwt."""
+        This method is wrapped with a timed LRU cache in __attrs_post_init__.
 
+        Raises:
+            HTTPException: 503 if JWKS fetch times out or fails
+        """
         try:
-            token = jwt.decode(x_jwt, KeySet.import_key_set(self.jwt_config.jwks.keys))
-            self.claims_registry.validate(token.claims)
-        except (InvalidClaimError, MissingClaimError, ExpiredTokenError) as e:
+            resp = requests.get(f"{self.jwks_url}", timeout=5)
+            resp.raise_for_status()
+        except (requests.exceptions.Timeout, requests.exceptions.ConnectionError) as e:
+            logger.error(
+                f"Timeout or connection error fetching JWKS from {self.jwks_url}: {e}"
+            )
             raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail=str(e),
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Unable to fetch JWKS for token validation",
+            )
+        except requests.exceptions.HTTPError as e:
+            logger.error(f"HTTP error fetching jwks.json from {self.jwks_url}: {e}")
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="JWKS service unavailable",
             )
 
+        return KeySet.import_key_set(resp.json())
+
+    def _validate_jwt(self, token_string: str, keyset: KeySet) -> dict:
+        """Validate JWT and return claims dict.
+
+        Args:
+            token_string: Raw JWT string
+            keyset: KeySet to use for validation
+
+        Returns:
+            Validated claims dictionary
+
+        Raises:
+            HTTPException: 401 if JWT is invalid, expired, bad signature, or claims fail
+        """
+        try:
+            token = jwt.decode(token_string, keyset)
+            self.claims_registry.validate(token.claims)
+            return token.claims
+        except JoseError as e:
+            logger.info(f"JWT validation failed: {e}")
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid or expired token",
+            )
+
+
+@define(slots=False)
+class PikoJWTAuthenticator(BaseJWTAuthenticator):
+    """JWT authenticator for Piko tunnel authentication.
+
+    Validates Piko-issued JWTs using in-memory JWKS and returns Route objects.
+    Used by the /jwt rotation endpoint.
+    """
+
+    UOW: BaseUOW
+    task_proxy: TaskProxy
+    jwks: KeySet
+    lifespan: int = field(kw_only=True)
+
+    @lifespan.default
+    def _lifespan(self):
+        return self.config.get("lifespan", 300)
+
+    def get_jwks(self) -> KeySet:
+        """Get JWKS - always use in-memory jwks for Piko.
+
+        Piko JWTs are validated against Route Registry's own keys,
+        so there's no remote fetch needed.
+        """
+        return self.jwks
+
+    async def __call__(self, x_jwt: Annotated[str, Header()]) -> Route:
+        """Performs JWT validation and returns Route.
+
+        Args:
+            x_jwt: Piko JWT from header
+
+        Returns:
+            Authenticated Route object
+
+        Raises:
+            HTTPException: If authentication fails
+        """
+        keyset = self.get_jwks()
+        claims = self._validate_jwt(x_jwt, keyset)
+
         with self.UOW() as uow:
-            route = uow.route_repo.get(token.claims["sub"])
+            route = uow.route_repo.get(claims["sub"])
             if not route:
                 raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED)
 
@@ -108,6 +222,63 @@ class JWTAuthenticator:
                 )
 
         return route
+
+
+@define(slots=False)
+class UserJWTAuthenticator(BaseJWTAuthenticator, BaseUserAuthDependency):
+    """JWT authenticator that returns User objects.
+
+    Validates Token Service JWTs and transforms claims into User domain objects by
+    looking up the user in the database via the 'sub' claim.
+
+    Compatible with BaseUserAuthDependency for use in AuthenticatorFactory.
+
+    Can use either remote JWKS (via get_jwks) or in-memory JWKS (via jwks parameter).
+    In-memory JWKS avoids deadlock when validating self-issued tokens.
+    """
+
+    UOW: BaseUOW
+    jwks: KeySet = field(default=None, kw_only=True)
+
+    def get_jwks(self) -> KeySet:
+        """Get JWKS - use in-memory jwks if provided, otherwise fetch remotely.
+
+        When validating self-issued tokens, pass jwks to avoid deadlock
+        in single-worker deployments (service can't respond to its own
+        HTTP request while blocked waiting).
+        """
+        if self.jwks is not None:
+            return self.jwks
+        # Fall back to parent's remote fetch
+        return super().get_jwks()
+
+    async def __call__(
+        self, x_auth_request_access_token: Annotated[str, Header()]
+    ) -> User:
+        """Performs JWT authentication and returns User.
+
+        Args:
+            x_auth_request_access_token: JWT from header (oauth2-proxy convention)
+
+        Returns:
+            Authenticated User object
+
+        Raises:
+            HTTPException: If authentication fails
+        """
+        keyset = self.get_jwks()
+        claims = self._validate_jwt(x_auth_request_access_token, keyset)
+
+        with self.UOW() as uow:
+            # Look up user by sub claim
+            user = uow.user_repo.get_by_uid(claims["sub"])
+            if not user:
+                raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED)
+            return user
+
+    def setup(self, app: FastAPI) -> None:
+        """No setup needed for JWT auth (no middleware or routes required)."""
+        pass
 
 
 def extract_uid(jwks: dict, bearer_jwt: str) -> str:
@@ -225,6 +396,7 @@ class AuthenticatorFactory:
             "base_auth": BaseUserAuthDependency,
             "authlib_oidc": AuthLibOIDCAuthenticator,
             "local_dev": LocalDevAuthenticator,
+            "user_jwt": UserJWTAuthenticator,  # Matches auth.user_jwt config section
         }
 
     def make_authenticator(self, uow, config):

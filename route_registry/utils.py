@@ -23,6 +23,7 @@ def timed_lru_cache(lifetime_seconds: int = 300, maxsize: int = 128):
     Returns:
         Decorated function with timed cache
     """
+
     def wrapper_cache(func):
         func = lru_cache(maxsize=maxsize)(func)
         func.expiration = pendulum.now().add(seconds=lifetime_seconds)

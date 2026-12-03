@@ -5,7 +5,7 @@ import pytest
 from typing import Annotated
 from unittest import mock
 
-from fastapi import Depends, FastAPI, Request
+from fastapi import Depends, FastAPI, Request, HTTPException, status
 from fastapi.testclient import TestClient
 
 from route_registry.models import User
@@ -15,7 +15,6 @@ from route_registry.dependencies import (
     TokenOrFallbackAuthenticator,
     TokenServiceAuthenticator,
     require_admin,
-    BaseJWTAuthenticator,
     UserJWTAuthenticator,
     PikoJWTAuthenticator,
 )
@@ -328,7 +327,7 @@ def test_user_jwt_authenticator_is_registered_in_factory():
 
 def test_user_jwt_is_registered_with_the_factory(base_config):
     """Test user_jwt config section exists for factory lookup."""
-    assert "user_jwt" in base_config["auth"]
+    assert "user_jwt" in base_config["AUTH"]
 
 
 # PikoJWTAuthenticator Tests

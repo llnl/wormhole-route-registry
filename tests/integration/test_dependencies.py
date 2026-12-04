@@ -5,8 +5,9 @@ import pytest
 from typing import Annotated
 from unittest import mock
 
-from fastapi import Depends, FastAPI, Request
+from fastapi import Depends, FastAPI, Request, HTTPException, status
 from fastapi.testclient import TestClient
+from joserfc.jwk import KeySet
 
 from route_registry.models import User
 from route_registry.dependencies import (
@@ -15,6 +16,8 @@ from route_registry.dependencies import (
     TokenOrFallbackAuthenticator,
     TokenServiceAuthenticator,
     require_admin,
+    UserJWTAuthenticator,
+    PikoJWTAuthenticator,
 )
 
 # Treat unawaited coroutine warnings as errors for this file
@@ -214,3 +217,373 @@ def test_endpoint_401s_with_the_seed_hint_when_not_seeded(make_local_dev_client)
 
     assert resp.status_code == 401
     assert "seed-dev-user" in resp.json()["detail"]
+
+
+# JWT Authenticators Tests
+# (UserJWTAuthenticator and PikoJWTAuthenticator)
+
+
+@pytest.fixture
+def mock_token_service_jwks(jwt_config):
+    """Mock JWKS response from Token Service."""
+    import json
+    import requests
+
+    resp = requests.Response()
+    resp.status_code = 200
+    resp._content = json.dumps(jwt_config.jwks.keys).encode()
+    return resp
+
+
+@pytest.fixture
+def user_jwt_config():
+    """Configuration for UserJWTAuthenticator."""
+    return {
+        "jwks_url": "http://token-service:5000/.well-known/jwks.json",
+        "jwks_cache_ttl": 300,
+        "leeway": 300,
+    }
+
+
+@pytest.fixture
+def piko_jwt_config(jwt_config):
+    """Configuration for PikoJWTAuthenticator."""
+    return {
+        "leeway": 43200,
+    }
+
+
+@pytest.fixture
+def a_jwt(jwt_config, a_persisted_user):
+    """Create a valid JWT for testing user authentication."""
+    from joserfc import jwt
+
+    header = {"alg": jwt_config.alg, "kid": jwt_config.active_kid}
+    payload = {
+        "sub": a_persisted_user.uid,
+    }
+    return jwt.encode(header, payload, jwt_config.signing_secret)
+
+
+@pytest.fixture
+def a_piko_jwt(jwt_config, a_verified_route):
+    """Create a valid Piko JWT for testing route authentication."""
+    from joserfc import jwt
+
+    header = {"alg": jwt_config.alg, "kid": jwt_config.active_kid}
+    payload = {
+        "sub": a_verified_route.id,
+    }
+    return jwt.encode(header, payload, jwt_config.signing_secret)
+
+
+@pytest.fixture
+def a_verified_route(make_route, a_domain):
+    """Create a verified route for testing."""
+    from route_registry.models import VerificationStatus
+
+    return make_route(verification_status=VerificationStatus.VERIFIED, domain=a_domain)
+
+
+@pytest.fixture
+def task_proxy(celery_app):
+    """Create task proxy from celery app."""
+    from route_registry.celery import TaskProxy
+
+    return TaskProxy(celery_app)
+
+
+# UserJWTAuthenticator Tests
+
+
+@pytest.mark.asyncio
+async def test_user_jwt_authenticator_returns_user_for_valid_jwt(
+    UOW, a_persisted_user, user_jwt_config, mock_token_service_jwks, a_jwt
+):
+    """Test UserJWTAuthenticator returns User object for valid JWT."""
+    with mock.patch("route_registry.dependencies.requests") as mock_requests:
+        mock_requests.get.return_value = mock_token_service_jwks
+        jwt_auth = UserJWTAuthenticator(config=user_jwt_config, UOW=UOW)
+        user = await jwt_auth(a_jwt)
+
+    assert user
+    assert user.uid == a_persisted_user.uid
+
+
+@pytest.mark.asyncio
+async def test_user_jwt_authenticator_fetches_remote_jwks(
+    UOW, a_persisted_user, user_jwt_config, mock_token_service_jwks, a_jwt
+):
+    """Test UserJWTAuthenticator fetches JWKS from Token Service."""
+    with mock.patch("route_registry.dependencies.requests") as mock_requests:
+        mock_requests.get.return_value = mock_token_service_jwks
+        jwt_auth = UserJWTAuthenticator(config=user_jwt_config, UOW=UOW)
+        await jwt_auth(a_jwt)
+
+    mock_requests.get.assert_called_once()
+    call_args = mock_requests.get.call_args
+    assert user_jwt_config["jwks_url"] in str(call_args)
+
+
+@pytest.mark.asyncio
+async def test_user_jwt_authenticator_raises_401_when_user_not_found(
+    UOW, user_jwt_config, mock_token_service_jwks, a_jwt
+):
+    """Test UserJWTAuthenticator raises 401 when user doesn't exist in DB."""
+    with mock.patch("route_registry.dependencies.requests") as mock_requests:
+        mock_requests.get.return_value = mock_token_service_jwks
+        jwt_auth = UserJWTAuthenticator(config=user_jwt_config, UOW=UOW)
+
+        with mock.patch.object(UOW, "__call__") as mock_uow:
+            from route_registry.store.repository import NotFound
+
+            mock_context = mock.MagicMock()
+            mock_context.__enter__.return_value.entity_repo.get_user.side_effect = (
+                NotFound("User not found")
+            )
+            mock_uow.return_value = mock_context
+
+            with pytest.raises(HTTPException) as excinfo:
+                await jwt_auth(a_jwt)
+            assert excinfo.value.status_code == status.HTTP_401_UNAUTHORIZED
+
+
+@pytest.mark.asyncio
+async def test_user_jwt_authenticator_raises_401_on_invalid_jwt(
+    UOW, user_jwt_config, mock_token_service_jwks
+):
+    """Test UserJWTAuthenticator raises 401 for invalid JWT."""
+    with mock.patch("route_registry.dependencies.requests") as mock_requests:
+        mock_requests.get.return_value = mock_token_service_jwks
+        jwt_auth = UserJWTAuthenticator(config=user_jwt_config, UOW=UOW)
+
+        with pytest.raises(HTTPException) as excinfo:
+            await jwt_auth("invalid.jwt.token")
+        assert excinfo.value.status_code == status.HTTP_401_UNAUTHORIZED
+
+
+def test_user_jwt_authenticator_is_registered_in_factory():
+    """Test UserJWTAuthenticator is registered in the factory."""
+    factory = AuthenticatorFactory()
+    assert "user_jwt" in factory.authenticators
+    assert factory.authenticators["user_jwt"] is UserJWTAuthenticator
+
+
+def test_user_jwt_is_registered_with_the_factory(base_config):
+    """Test user_jwt config section exists for factory lookup."""
+    assert "user_jwt" in base_config["AUTH"]
+
+
+# PikoJWTAuthenticator Tests
+
+
+@pytest.mark.asyncio
+async def test_piko_jwt_authenticator_returns_route_for_valid_jwt(
+    UOW, a_verified_route, piko_jwt_config, jwt_config, a_piko_jwt, task_proxy
+):
+    """Test PikoJWTAuthenticator returns Route object for valid Piko JWT."""
+    jwt_auth = PikoJWTAuthenticator(
+        config=piko_jwt_config,
+        UOW=UOW,
+        jwks=KeySet.import_key_set(jwt_config.jwks.keys),
+        task_proxy=task_proxy,
+    )
+
+    route = await jwt_auth(a_piko_jwt)
+
+    assert route
+    assert route.id == a_verified_route.id
+
+
+@pytest.mark.asyncio
+async def test_piko_jwt_authenticator_uses_in_memory_jwks(
+    UOW, a_verified_route, piko_jwt_config, jwt_config, a_piko_jwt, task_proxy
+):
+    """Test PikoJWTAuthenticator uses in-memory JWKS (not remote)."""
+    jwt_auth = PikoJWTAuthenticator(
+        config=piko_jwt_config,
+        UOW=UOW,
+        jwks=KeySet.import_key_set(jwt_config.jwks.keys),
+        task_proxy=task_proxy,
+    )
+
+    with mock.patch("route_registry.dependencies.requests") as mock_requests:
+        route = await jwt_auth(a_piko_jwt)
+
+    # Verify no HTTP requests were made
+    mock_requests.get.assert_not_called()
+    assert route.id == a_verified_route.id
+
+
+@pytest.mark.asyncio
+async def test_piko_jwt_authenticator_raises_401_for_unverified_route(
+    UOW, piko_jwt_config, jwt_config, a_piko_jwt, task_proxy
+):
+    """Test PikoJWTAuthenticator raises 401 for unverified routes."""
+    from route_registry.models import VerificationStatus
+
+    jwt_auth = PikoJWTAuthenticator(
+        config=piko_jwt_config,
+        UOW=UOW,
+        jwks=KeySet.import_key_set(jwt_config.jwks.keys),
+        task_proxy=task_proxy,
+    )
+
+    with mock.patch.object(UOW, "__call__") as mock_uow:
+        mock_context = mock.MagicMock()
+        mock_route = mock.MagicMock()
+        mock_route.verification_status = VerificationStatus.UNVERIFIED
+        mock_context.__enter__.return_value.route_repo.get.return_value = mock_route
+        mock_uow.return_value = mock_context
+
+        with pytest.raises(HTTPException) as excinfo:
+            await jwt_auth(a_piko_jwt)
+        assert excinfo.value.status_code == status.HTTP_401_UNAUTHORIZED
+        assert "unverified route" in excinfo.value.detail.lower()
+
+
+@pytest.mark.asyncio
+async def test_piko_jwt_authenticator_raises_401_when_route_not_found(
+    UOW, piko_jwt_config, jwt_config, a_piko_jwt, task_proxy
+):
+    """Test PikoJWTAuthenticator raises 401 when route doesn't exist."""
+    jwt_auth = PikoJWTAuthenticator(
+        config=piko_jwt_config,
+        UOW=UOW,
+        jwks=KeySet.import_key_set(jwt_config.jwks.keys),
+        task_proxy=task_proxy,
+    )
+
+    with mock.patch.object(UOW, "__call__") as mock_uow:
+        mock_context = mock.MagicMock()
+        mock_context.__enter__.return_value.route_repo.get.return_value = None
+        mock_uow.return_value = mock_context
+
+        with pytest.raises(HTTPException) as excinfo:
+            await jwt_auth(a_piko_jwt)
+        assert excinfo.value.status_code == status.HTTP_401_UNAUTHORIZED
+
+
+@pytest.mark.asyncio
+async def test_piko_jwt_authenticator_raises_401_on_invalid_jwt(
+    UOW, piko_jwt_config, jwt_config, task_proxy
+):
+    """Test PikoJWTAuthenticator raises 401 for invalid JWT."""
+    jwt_auth = PikoJWTAuthenticator(
+        config=piko_jwt_config,
+        UOW=UOW,
+        jwks=KeySet.import_key_set(jwt_config.jwks.keys),
+        task_proxy=task_proxy,
+    )
+
+    with pytest.raises(HTTPException) as excinfo:
+        await jwt_auth("invalid.piko.jwt")
+    assert excinfo.value.status_code == status.HTTP_401_UNAUTHORIZED
+
+
+def test_piko_jwt_authenticator_is_hashable(
+    UOW, piko_jwt_config, jwt_config, task_proxy
+):
+    """Test PikoJWTAuthenticator is hashable (required by FastAPI)."""
+    jwt_auth = PikoJWTAuthenticator(
+        config=piko_jwt_config,
+        UOW=UOW,
+        jwks=KeySet.import_key_set(jwt_config.jwks.keys),
+        task_proxy=task_proxy,
+    )
+    assert hash(jwt_auth)
+
+
+# Optional aud/iss validation tests
+
+
+@pytest.mark.asyncio
+async def test_user_jwt_authenticator_validates_issuer(
+    UOW, a_persisted_user, user_jwt_config, mock_token_service_jwks
+):
+    """Test UserJWTAuthenticator validates issuer claim when configured."""
+    config_with_issuer = {**user_jwt_config, "issuer": "https://expected-issuer.com"}
+
+    with mock.patch("route_registry.dependencies.requests") as mock_requests:
+        mock_requests.get.return_value = mock_token_service_jwks
+        jwt_auth = UserJWTAuthenticator(config=config_with_issuer, UOW=UOW)
+
+        with mock.patch("route_registry.dependencies.jwt.decode") as mock_decode:
+            from joserfc import jwt as jose_jwt
+
+            mock_token = mock.MagicMock()
+            mock_token.claims = {
+                "sub": a_persisted_user.uid,
+                "iss": "https://wrong-issuer.com",
+            }
+            mock_decode.return_value = mock_token
+
+            with pytest.raises(HTTPException) as excinfo:
+                await jwt_auth("some.jwt.token")
+            assert excinfo.value.status_code == status.HTTP_401_UNAUTHORIZED
+
+
+@pytest.mark.asyncio
+async def test_user_jwt_authenticator_accepts_valid_issuer(
+    UOW, a_persisted_user, user_jwt_config, mock_token_service_jwks
+):
+    """Test UserJWTAuthenticator accepts JWT with correct issuer."""
+    config_with_issuer = {**user_jwt_config, "issuer": "https://expected-issuer.com"}
+
+    with mock.patch("route_registry.dependencies.requests") as mock_requests:
+        mock_requests.get.return_value = mock_token_service_jwks
+        jwt_auth = UserJWTAuthenticator(config=config_with_issuer, UOW=UOW)
+
+        with mock.patch("route_registry.dependencies.jwt.decode") as mock_decode:
+            mock_token = mock.MagicMock()
+            mock_token.claims = {
+                "sub": a_persisted_user.uid,
+                "iss": "https://expected-issuer.com",
+            }
+            mock_decode.return_value = mock_token
+
+            with mock.patch.object(jwt_auth.claims_registry, "validate"):
+                user = await jwt_auth("some.jwt.token")
+                assert user.uid == a_persisted_user.uid
+
+
+@pytest.mark.asyncio
+async def test_user_jwt_authenticator_validates_audience(
+    UOW, a_persisted_user, user_jwt_config, mock_token_service_jwks
+):
+    """Test UserJWTAuthenticator validates audience claim when configured."""
+    config_with_aud = {**user_jwt_config, "audience": "wormhole-api"}
+
+    with mock.patch("route_registry.dependencies.requests") as mock_requests:
+        mock_requests.get.return_value = mock_token_service_jwks
+        jwt_auth = UserJWTAuthenticator(config=config_with_aud, UOW=UOW)
+
+        with mock.patch("route_registry.dependencies.jwt.decode") as mock_decode:
+            mock_token = mock.MagicMock()
+            mock_token.claims = {"sub": a_persisted_user.uid, "aud": "wrong-audience"}
+            mock_decode.return_value = mock_token
+
+            with pytest.raises(HTTPException) as excinfo:
+                await jwt_auth("some.jwt.token")
+            assert excinfo.value.status_code == status.HTTP_401_UNAUTHORIZED
+
+
+@pytest.mark.asyncio
+async def test_user_jwt_authenticator_accepts_multiple_audiences(
+    UOW, a_persisted_user, user_jwt_config, mock_token_service_jwks
+):
+    """Test UserJWTAuthenticator accepts JWT when audience matches one of multiple."""
+    config_with_aud = {**user_jwt_config, "audience": ["api", "web", "mobile"]}
+
+    with mock.patch("route_registry.dependencies.requests") as mock_requests:
+        mock_requests.get.return_value = mock_token_service_jwks
+        jwt_auth = UserJWTAuthenticator(config=config_with_aud, UOW=UOW)
+
+        with mock.patch("route_registry.dependencies.jwt.decode") as mock_decode:
+            mock_token = mock.MagicMock()
+            mock_token.claims = {"sub": a_persisted_user.uid, "aud": "web"}
+            mock_decode.return_value = mock_token
+
+            with mock.patch.object(jwt_auth.claims_registry, "validate"):
+                user = await jwt_auth("some.jwt.token")
+                assert user.uid == a_persisted_user.uid

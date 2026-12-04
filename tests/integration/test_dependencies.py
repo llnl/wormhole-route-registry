@@ -253,6 +253,46 @@ def piko_jwt_config(jwt_config):
     }
 
 
+@pytest.fixture
+def a_jwt(jwt_config, a_persisted_user):
+    """Create a valid JWT for testing user authentication."""
+    from joserfc import jwt
+
+    header = {"alg": jwt_config.alg, "kid": jwt_config.active_kid}
+    payload = {
+        "sub": a_persisted_user.uid,
+    }
+    return jwt.encode(header, payload, jwt_config.signing_secret)
+
+
+@pytest.fixture
+def a_piko_jwt(jwt_config, a_verified_route):
+    """Create a valid Piko JWT for testing route authentication."""
+    from joserfc import jwt
+
+    header = {"alg": jwt_config.alg, "kid": jwt_config.active_kid}
+    payload = {
+        "sub": a_verified_route.id,
+    }
+    return jwt.encode(header, payload, jwt_config.signing_secret)
+
+
+@pytest.fixture
+def a_verified_route(make_route, a_domain):
+    """Create a verified route for testing."""
+    from route_registry.models import VerificationStatus
+
+    return make_route(verification_status=VerificationStatus.VERIFIED, domain=a_domain)
+
+
+@pytest.fixture
+def task_proxy(celery_app):
+    """Create task proxy from celery app."""
+    from route_registry.celery import TaskProxy
+
+    return TaskProxy(celery_app)
+
+
 # UserJWTAuthenticator Tests
 
 

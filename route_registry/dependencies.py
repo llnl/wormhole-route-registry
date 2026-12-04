@@ -302,10 +302,10 @@ class UserJWTAuthenticator(BaseJWTAuthenticator, BaseUserAuthDependency):
 
         with self.UOW() as uow:
             # Look up user by sub claim
-            user = uow.user_repo.get_by_uid(claims["sub"])
-            if not user:
+            try:
+                return uow.entity_repo.get_user(claims["sub"])
+            except NotFound:
                 raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED)
-            return user
 
     def setup(self, app: FastAPI) -> None:
         """No setup needed for JWT auth (no middleware or routes required)."""

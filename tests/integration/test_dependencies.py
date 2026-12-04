@@ -294,8 +294,9 @@ async def test_user_jwt_authenticator_raises_401_when_user_not_found(
         jwt_auth = UserJWTAuthenticator(config=user_jwt_config, UOW=UOW)
 
         with mock.patch.object(UOW, "__call__") as mock_uow:
+            from route_registry.store.repository import NotFound
             mock_context = mock.MagicMock()
-            mock_context.__enter__.return_value.user_repo.get_by_uid.return_value = None
+            mock_context.__enter__.return_value.entity_repo.get_user.side_effect = NotFound("User not found")
             mock_uow.return_value = mock_context
 
             with pytest.raises(HTTPException) as excinfo:

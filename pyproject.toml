@@ -51,6 +51,7 @@ dev = [
     "tox",
     "jsonschema",
     "bcrypt",
+    "pytest-cov>=7.1.0",
 ]
 
 [project.scripts]
@@ -96,6 +97,10 @@ testpaths = [
     "tests",
 ]
 tmp_path_retention_policy = "failed"
+
+[tool.coverage.run]
+source = ["route_registry"]
+branch = true
 
 [tool.bumpversion]
 allow_dirty = false

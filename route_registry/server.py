@@ -4,6 +4,7 @@ from attrs import define, field
 from fastapi_offline import FastAPIOffline
 from fastapi import APIRouter
 from fastapi.openapi.utils import get_openapi
+from joserfc.jwk import KeySet
 
 from . import __version__
 from .celery import TaskProxy
@@ -78,7 +79,7 @@ def make_app(UOW, config: dict, task_proxy: TaskProxy) -> FastAPIOffline:
     piko_jwt_auth = PikoJWTAuthenticator(
         config=auth_config["jwt"],
         UOW=UOW,
-        jwks=jwt_config.jwks,
+        jwks=KeySet.import_key_set(jwt_config.jwks.keys),
         task_proxy=task_proxy,
     )
 

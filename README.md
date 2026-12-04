@@ -283,6 +283,14 @@ Run non-e2e tests:
 uvx tox -- -m "not e2e"
 ```
 
+Run the full suite with a coverage report:
+
+```shell
+uv run pytest --cov --cov-report=term-missing
+```
+
+Add `--cov-report=html` for a browsable report in `htmlcov/`.
+
 Run e2e tests:
 
 ```shell

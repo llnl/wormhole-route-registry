@@ -7,6 +7,7 @@ from unittest import mock
 
 from fastapi import Depends, FastAPI, Request, HTTPException, status
 from fastapi.testclient import TestClient
+from joserfc.jwk import KeySet
 
 from route_registry.models import User
 from route_registry.dependencies import (
@@ -295,8 +296,11 @@ async def test_user_jwt_authenticator_raises_401_when_user_not_found(
 
         with mock.patch.object(UOW, "__call__") as mock_uow:
             from route_registry.store.repository import NotFound
+
             mock_context = mock.MagicMock()
-            mock_context.__enter__.return_value.entity_repo.get_user.side_effect = NotFound("User not found")
+            mock_context.__enter__.return_value.entity_repo.get_user.side_effect = (
+                NotFound("User not found")
+            )
             mock_uow.return_value = mock_context
 
             with pytest.raises(HTTPException) as excinfo:
@@ -341,7 +345,7 @@ async def test_piko_jwt_authenticator_returns_route_for_valid_jwt(
     jwt_auth = PikoJWTAuthenticator(
         config=piko_jwt_config,
         UOW=UOW,
-        jwks=jwt_config.jwks,
+        jwks=KeySet.import_key_set(jwt_config.jwks.keys),
         task_proxy=task_proxy,
     )
 
@@ -359,7 +363,7 @@ async def test_piko_jwt_authenticator_uses_in_memory_jwks(
     jwt_auth = PikoJWTAuthenticator(
         config=piko_jwt_config,
         UOW=UOW,
-        jwks=jwt_config.jwks,
+        jwks=KeySet.import_key_set(jwt_config.jwks.keys),
         task_proxy=task_proxy,
     )
 
@@ -381,7 +385,7 @@ async def test_piko_jwt_authenticator_raises_401_for_unverified_route(
     jwt_auth = PikoJWTAuthenticator(
         config=piko_jwt_config,
         UOW=UOW,
-        jwks=jwt_config.jwks,
+        jwks=KeySet.import_key_set(jwt_config.jwks.keys),
         task_proxy=task_proxy,
     )
 
@@ -406,7 +410,7 @@ async def test_piko_jwt_authenticator_raises_401_when_route_not_found(
     jwt_auth = PikoJWTAuthenticator(
         config=piko_jwt_config,
         UOW=UOW,
-        jwks=jwt_config.jwks,
+        jwks=KeySet.import_key_set(jwt_config.jwks.keys),
         task_proxy=task_proxy,
     )
 
@@ -428,7 +432,7 @@ async def test_piko_jwt_authenticator_raises_401_on_invalid_jwt(
     jwt_auth = PikoJWTAuthenticator(
         config=piko_jwt_config,
         UOW=UOW,
-        jwks=jwt_config.jwks,
+        jwks=KeySet.import_key_set(jwt_config.jwks.keys),
         task_proxy=task_proxy,
     )
 
@@ -444,7 +448,7 @@ def test_piko_jwt_authenticator_is_hashable(
     jwt_auth = PikoJWTAuthenticator(
         config=piko_jwt_config,
         UOW=UOW,
-        jwks=jwt_config.jwks,
+        jwks=KeySet.import_key_set(jwt_config.jwks.keys),
         task_proxy=task_proxy,
     )
     assert hash(jwt_auth)

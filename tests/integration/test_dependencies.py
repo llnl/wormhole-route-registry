@@ -336,8 +336,8 @@ async def test_user_jwt_authenticator_fetches_remote_jwks(
         jwt_auth = UserJWTAuthenticator(config=user_jwt_config, UOW=UOW)
         await jwt_auth(make_request_with_jwt(a_jwt))
 
-    mock_requests.get.assert_called_once()
-    call_args = mock_requests.get.call_args
+    mock_get.assert_called_once()
+    call_args = mock_get.call_args
     assert user_jwt_config["jwks_url"] in str(call_args)
 
 

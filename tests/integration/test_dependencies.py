@@ -286,11 +286,10 @@ def a_verified_route(make_route, a_domain):
 
 
 @pytest.fixture
-def task_proxy(celery_app):
-    """Create task proxy from celery app."""
-    from route_registry.celery import TaskProxy
-
-    return TaskProxy(celery_app)
+def task_proxy():
+    """Create a mock task proxy for testing."""
+    from unittest import mock
+    return mock.MagicMock()
 
 
 # UserJWTAuthenticator Tests

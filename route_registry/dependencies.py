@@ -159,22 +159,21 @@ class BaseJWTAuthenticator:
         try:
             resp = requests.get(f"{self.jwks_url}", timeout=5)
             resp.raise_for_status()
-        except (requests.exceptions.Timeout, requests.exceptions.ConnectionError) as e:
-            logger.error(
-                f"Timeout or connection error fetching JWKS from {self.jwks_url}: {e}"
-            )
+            return KeySet.import_key_set(resp.json())
+        except requests.exceptions.RequestException as e:
+            # Covers: Timeout, ConnectionError, HTTPError, MissingSchema, etc.
+            logger.error(f"Failed to fetch JWKS from {self.jwks_url}: {e}")
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail="Unable to fetch JWKS for token validation",
             )
-        except requests.exceptions.HTTPError as e:
-            logger.error(f"HTTP error fetching jwks.json from {self.jwks_url}: {e}")
+        except (ValueError, KeyError) as e:
+            # Covers: JSONDecodeError (ValueError subclass), malformed JWKS, missing keys
+            logger.error(f"Invalid JWKS format from {self.jwks_url}: {e}")
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail="JWKS service unavailable",
+                detail="Invalid JWKS format from authentication service",
             )
-
-        return KeySet.import_key_set(resp.json())
 
     def _validate_jwt(self, token_string: str, keyset: KeySet) -> dict:
         """Validate JWT and return claims dict.
@@ -267,6 +266,19 @@ class UserJWTAuthenticator(BaseJWTAuthenticator, BaseUserAuthDependency):
 
     UOW: BaseUOW
     jwks: KeySet = field(default=None, kw_only=True)
+
+    def __attrs_post_init__(self):
+        """Validate configuration at startup."""
+        # Call parent's post_init if not using in-memory jwks
+        if self.jwks is None:
+            # Validate jwks_url is configured
+            if not self.jwks_url or self.jwks_url == "":
+                raise ValueError(
+                    "UserJWTAuthenticator requires 'jwks_url' in config when not using in-memory jwks. "
+                    "Set auth.user_jwt.jwks_url in settings."
+                )
+            # Call parent's post_init to set up caching
+            super().__attrs_post_init__()
 
     def __hash__(self):
         return hash(self.__class__.__name__)

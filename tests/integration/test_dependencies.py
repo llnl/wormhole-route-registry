@@ -519,8 +519,6 @@ async def test_user_jwt_authenticator_validates_issuer(
         jwt_auth = UserJWTAuthenticator(config=config_with_issuer, UOW=UOW)
 
         with mock.patch("route_registry.dependencies.jwt.decode") as mock_decode:
-            from joserfc import jwt as jose_jwt
-
             mock_token = mock.MagicMock()
             mock_token.claims = {
                 "sub": a_persisted_user.uid,

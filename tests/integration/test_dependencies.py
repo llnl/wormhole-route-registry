@@ -8,6 +8,7 @@ from unittest import mock
 
 from fastapi import Depends, FastAPI, Request, HTTPException, status
 from fastapi.testclient import TestClient
+from joserfc import jwt
 from joserfc.jwk import KeySet
 
 from route_registry.models import User
@@ -266,7 +267,6 @@ def piko_jwt_config(jwt_config):
 @pytest.fixture
 def a_jwt(jwt_config, a_persisted_user):
     """Create a valid JWT for testing user authentication."""
-    from joserfc import jwt
 
     header = {"alg": jwt_config.alg, "kid": jwt_config.active_kid}
     payload = {
@@ -279,7 +279,6 @@ def a_jwt(jwt_config, a_persisted_user):
 @pytest.fixture
 def a_piko_jwt(jwt_config, a_verified_route):
     """Create a valid Piko JWT for testing route authentication."""
-    from joserfc import jwt
 
     header = {"alg": jwt_config.alg, "kid": jwt_config.active_kid}
     payload = {
@@ -348,7 +347,6 @@ async def test_user_jwt_authenticator_raises_401_when_user_not_found(
 ):
     """Test UserJWTAuthenticator raises 401 when user doesn't exist in DB."""
     # Create JWT for non-existent user
-    from joserfc import jwt
     import pendulum
 
     header = {"alg": jwt_config.alg, "kid": jwt_config.active_kid}
@@ -440,7 +438,6 @@ async def test_piko_jwt_authenticator_raises_401_for_unverified_route(
 ):
     """Test PikoJWTAuthenticator raises 401 for unverified routes."""
     from route_registry.models import VerificationStatus
-    from joserfc import jwt
 
     # Create an unverified route and persist it
     unverified_route = make_route(
@@ -475,7 +472,6 @@ async def test_piko_jwt_authenticator_raises_401_when_route_not_found(
     UOW, piko_jwt_config, jwt_config, task_proxy
 ):
     """Test PikoJWTAuthenticator raises 401 when route doesn't exist."""
-    from joserfc import jwt
 
     # Create JWT for non-existent route
     header = {"alg": jwt_config.alg, "kid": jwt_config.active_kid}
@@ -556,26 +552,27 @@ async def test_user_jwt_authenticator_validates_issuer(
 
 @pytest.mark.asyncio
 async def test_user_jwt_authenticator_accepts_valid_issuer(
-    UOW, a_persisted_user, user_jwt_config, mock_token_service_jwks
+    UOW, a_persisted_user, user_jwt_config, mock_token_service_jwks, jwt_config
 ):
     """Test UserJWTAuthenticator accepts JWT with correct issuer."""
+
     config_with_issuer = {**user_jwt_config, "issuer": "https://expected-issuer.com"}
+
+    # Create JWT with matching issuer
+    header = {"alg": jwt_config.alg, "kid": jwt_config.active_kid}
+    payload = {
+        "sub": a_persisted_user.uid,
+        "iss": "https://expected-issuer.com",
+        "exp": pendulum.now().add(hours=1).int_timestamp,
+    }
+    valid_jwt = jwt.encode(header, payload, jwt_config.signing_secret)
 
     with mock.patch("route_registry.dependencies.requests") as mock_requests:
         mock_requests.get.return_value = mock_token_service_jwks
         jwt_auth = UserJWTAuthenticator(config=config_with_issuer, UOW=UOW)
 
-        with mock.patch("route_registry.dependencies.jwt.decode") as mock_decode:
-            mock_token = mock.MagicMock()
-            mock_token.claims = {
-                "sub": a_persisted_user.uid,
-                "iss": "https://expected-issuer.com",
-            }
-            mock_decode.return_value = mock_token
-
-            with mock.patch.object(jwt_auth.claims_registry, "validate"):
-                user = await jwt_auth(make_request_with_jwt("some.jwt.token"))
-                assert user.uid == a_persisted_user.uid
+        user = await jwt_auth(make_request_with_jwt(valid_jwt))
+        assert user.uid == a_persisted_user.uid
 
 
 @pytest.mark.asyncio
@@ -601,20 +598,24 @@ async def test_user_jwt_authenticator_validates_audience(
 
 @pytest.mark.asyncio
 async def test_user_jwt_authenticator_accepts_multiple_audiences(
-    UOW, a_persisted_user, user_jwt_config, mock_token_service_jwks
+    UOW, a_persisted_user, user_jwt_config, mock_token_service_jwks, jwt_config
 ):
     """Test UserJWTAuthenticator accepts JWT when audience matches one of multiple."""
+
     config_with_aud = {**user_jwt_config, "audience": ["api", "web", "mobile"]}
+
+    # Create JWT with audience matching one of the allowed values
+    header = {"alg": jwt_config.alg, "kid": jwt_config.active_kid}
+    payload = {
+        "sub": a_persisted_user.uid,
+        "aud": "web",
+        "exp": pendulum.now().add(hours=1).int_timestamp,
+    }
+    valid_jwt = jwt.encode(header, payload, jwt_config.signing_secret)
 
     with mock.patch("route_registry.dependencies.requests") as mock_requests:
         mock_requests.get.return_value = mock_token_service_jwks
         jwt_auth = UserJWTAuthenticator(config=config_with_aud, UOW=UOW)
 
-        with mock.patch("route_registry.dependencies.jwt.decode") as mock_decode:
-            mock_token = mock.MagicMock()
-            mock_token.claims = {"sub": a_persisted_user.uid, "aud": "web"}
-            mock_decode.return_value = mock_token
-
-            with mock.patch.object(jwt_auth.claims_registry, "validate"):
-                user = await jwt_auth(make_request_with_jwt("some.jwt.token"))
-                assert user.uid == a_persisted_user.uid
+        user = await jwt_auth(make_request_with_jwt(valid_jwt))
+        assert user.uid == a_persisted_user.uid

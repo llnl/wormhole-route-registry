@@ -347,8 +347,6 @@ async def test_user_jwt_authenticator_raises_401_when_user_not_found(
 ):
     """Test UserJWTAuthenticator raises 401 when user doesn't exist in DB."""
     # Create JWT for non-existent user
-    import pendulum
-
     header = {"alg": jwt_config.alg, "kid": jwt_config.active_kid}
     payload = {
         "sub": "nonexistent_user",
@@ -361,7 +359,7 @@ async def test_user_jwt_authenticator_raises_401_when_user_not_found(
         jwt_auth = UserJWTAuthenticator(config=user_jwt_config, UOW=UOW)
 
         with pytest.raises(HTTPException) as excinfo:
-            await jwt_auth(fake_jwt)
+            await jwt_auth(make_request_with_jwt(fake_jwt))
         assert excinfo.value.status_code == status.HTTP_401_UNAUTHORIZED
 
 

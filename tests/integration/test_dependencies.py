@@ -316,8 +316,8 @@ async def test_user_jwt_authenticator_returns_user_for_valid_jwt(
     UOW, a_persisted_user, user_jwt_config, mock_token_service_jwks, a_jwt
 ):
     """Test UserJWTAuthenticator returns User object for valid JWT."""
-    with mock.patch("route_registry.dependencies.requests") as mock_requests:
-        mock_requests.get.return_value = mock_token_service_jwks
+    with mock.patch("route_registry.dependencies.requests.get") as mock_get:
+        mock_get.return_value = mock_token_service_jwks
         jwt_auth = UserJWTAuthenticator(config=user_jwt_config, UOW=UOW)
         request = make_request_with_jwt(a_jwt)
         user = await jwt_auth(request)
@@ -331,8 +331,8 @@ async def test_user_jwt_authenticator_fetches_remote_jwks(
     UOW, a_persisted_user, user_jwt_config, mock_token_service_jwks, a_jwt
 ):
     """Test UserJWTAuthenticator fetches JWKS from Token Service."""
-    with mock.patch("route_registry.dependencies.requests") as mock_requests:
-        mock_requests.get.return_value = mock_token_service_jwks
+    with mock.patch("route_registry.dependencies.requests.get") as mock_get:
+        mock_get.return_value = mock_token_service_jwks
         jwt_auth = UserJWTAuthenticator(config=user_jwt_config, UOW=UOW)
         await jwt_auth(make_request_with_jwt(a_jwt))
 
@@ -356,8 +356,8 @@ async def test_user_jwt_authenticator_raises_401_when_user_not_found(
     }
     fake_jwt = jwt.encode(header, payload, jwt_config.signing_secret)
 
-    with mock.patch("route_registry.dependencies.requests") as mock_requests:
-        mock_requests.get.return_value = mock_token_service_jwks
+    with mock.patch("route_registry.dependencies.requests.get") as mock_get:
+        mock_get.return_value = mock_token_service_jwks
         jwt_auth = UserJWTAuthenticator(config=user_jwt_config, UOW=UOW)
 
         with pytest.raises(HTTPException) as excinfo:
@@ -370,8 +370,8 @@ async def test_user_jwt_authenticator_raises_401_on_invalid_jwt(
     UOW, user_jwt_config, mock_token_service_jwks
 ):
     """Test UserJWTAuthenticator raises 401 for invalid JWT."""
-    with mock.patch("route_registry.dependencies.requests") as mock_requests:
-        mock_requests.get.return_value = mock_token_service_jwks
+    with mock.patch("route_registry.dependencies.requests.get") as mock_get:
+        mock_get.return_value = mock_token_service_jwks
         jwt_auth = UserJWTAuthenticator(config=user_jwt_config, UOW=UOW)
 
         with pytest.raises(HTTPException) as excinfo:
@@ -533,8 +533,8 @@ async def test_user_jwt_authenticator_validates_issuer(
     """Test UserJWTAuthenticator validates issuer claim when configured."""
     config_with_issuer = {**user_jwt_config, "issuer": "https://expected-issuer.com"}
 
-    with mock.patch("route_registry.dependencies.requests") as mock_requests:
-        mock_requests.get.return_value = mock_token_service_jwks
+    with mock.patch("route_registry.dependencies.requests.get") as mock_get:
+        mock_get.return_value = mock_token_service_jwks
         jwt_auth = UserJWTAuthenticator(config=config_with_issuer, UOW=UOW)
 
         with mock.patch("route_registry.dependencies.jwt.decode") as mock_decode:
@@ -567,8 +567,8 @@ async def test_user_jwt_authenticator_accepts_valid_issuer(
     }
     valid_jwt = jwt.encode(header, payload, jwt_config.signing_secret)
 
-    with mock.patch("route_registry.dependencies.requests") as mock_requests:
-        mock_requests.get.return_value = mock_token_service_jwks
+    with mock.patch("route_registry.dependencies.requests.get") as mock_get:
+        mock_get.return_value = mock_token_service_jwks
         jwt_auth = UserJWTAuthenticator(config=config_with_issuer, UOW=UOW)
 
         user = await jwt_auth(make_request_with_jwt(valid_jwt))
@@ -582,8 +582,8 @@ async def test_user_jwt_authenticator_validates_audience(
     """Test UserJWTAuthenticator validates audience claim when configured."""
     config_with_aud = {**user_jwt_config, "audience": "wormhole-api"}
 
-    with mock.patch("route_registry.dependencies.requests") as mock_requests:
-        mock_requests.get.return_value = mock_token_service_jwks
+    with mock.patch("route_registry.dependencies.requests.get") as mock_get:
+        mock_get.return_value = mock_token_service_jwks
         jwt_auth = UserJWTAuthenticator(config=config_with_aud, UOW=UOW)
 
         with mock.patch("route_registry.dependencies.jwt.decode") as mock_decode:
@@ -613,8 +613,8 @@ async def test_user_jwt_authenticator_accepts_multiple_audiences(
     }
     valid_jwt = jwt.encode(header, payload, jwt_config.signing_secret)
 
-    with mock.patch("route_registry.dependencies.requests") as mock_requests:
-        mock_requests.get.return_value = mock_token_service_jwks
+    with mock.patch("route_registry.dependencies.requests.get") as mock_get:
+        mock_get.return_value = mock_token_service_jwks
         jwt_auth = UserJWTAuthenticator(config=config_with_aud, UOW=UOW)
 
         user = await jwt_auth(make_request_with_jwt(valid_jwt))

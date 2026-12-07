@@ -77,4 +77,27 @@ def authz_client(base_config):
 
 @pytest.fixture
 def jwt_config(base_config):
-    return JWTConfig(base_config["AUTH"]["jwt"])
+    """Create JWTConfig with generated keys for testing."""
+    from route_registry.utils import (
+        generate_private_key,
+        generate_public_key,
+        convert_private_key_to_pem,
+        convert_public_key_to_pem,
+    )
+
+    # Generate RSA key pair for JWT signing
+    private_key = generate_private_key()
+    public_key = generate_public_key(private_key)
+    keys = {
+        "1": {
+            "key_type": "RSA",
+            "public_pem": convert_public_key_to_pem(public_key).decode(),
+            "private_pem": convert_private_key_to_pem(private_key).decode(),
+        }
+    }
+
+    # Create config with generated keys
+    jwt_cfg = base_config["AUTH"]["jwt"].copy()
+    jwt_cfg["keys"] = keys
+    jwt_cfg["active_kid"] = "1"
+    return JWTConfig(jwt_cfg)

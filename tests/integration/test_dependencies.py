@@ -1,5 +1,6 @@
 import inspect
 import logging
+import pendulum
 import pytest
 
 from typing import Annotated
@@ -270,6 +271,7 @@ def a_jwt(jwt_config, a_persisted_user):
     header = {"alg": jwt_config.alg, "kid": jwt_config.active_kid}
     payload = {
         "sub": a_persisted_user.uid,
+        "exp": pendulum.now().add(hours=1).int_timestamp,
     }
     return jwt.encode(header, payload, jwt_config.signing_secret)
 
@@ -282,6 +284,7 @@ def a_piko_jwt(jwt_config, a_verified_route):
     header = {"alg": jwt_config.alg, "kid": jwt_config.active_kid}
     payload = {
         "sub": a_verified_route.id,
+        "exp": pendulum.now().add(hours=1).int_timestamp,
     }
     return jwt.encode(header, payload, jwt_config.signing_secret)
 
@@ -346,9 +349,13 @@ async def test_user_jwt_authenticator_raises_401_when_user_not_found(
     """Test UserJWTAuthenticator raises 401 when user doesn't exist in DB."""
     # Create JWT for non-existent user
     from joserfc import jwt
+    import pendulum
 
     header = {"alg": jwt_config.alg, "kid": jwt_config.active_kid}
-    payload = {"sub": "nonexistent_user"}
+    payload = {
+        "sub": "nonexistent_user",
+        "exp": pendulum.now().add(hours=1).int_timestamp,
+    }
     fake_jwt = jwt.encode(header, payload, jwt_config.signing_secret)
 
     with mock.patch("route_registry.dependencies.requests") as mock_requests:
@@ -444,7 +451,10 @@ async def test_piko_jwt_authenticator_raises_401_for_unverified_route(
 
     # Create JWT for the unverified route
     header = {"alg": jwt_config.alg, "kid": jwt_config.active_kid}
-    payload = {"sub": unverified_route.id}
+    payload = {
+        "sub": unverified_route.id,
+        "exp": pendulum.now().add(hours=1).int_timestamp,
+    }
     unverified_jwt = jwt.encode(header, payload, jwt_config.signing_secret)
 
     jwt_auth = PikoJWTAuthenticator(
@@ -469,7 +479,10 @@ async def test_piko_jwt_authenticator_raises_401_when_route_not_found(
 
     # Create JWT for non-existent route
     header = {"alg": jwt_config.alg, "kid": jwt_config.active_kid}
-    payload = {"sub": "nonexistent-route-id"}
+    payload = {
+        "sub": "nonexistent-route-id",
+        "exp": pendulum.now().add(hours=1).int_timestamp,
+    }
     fake_jwt = jwt.encode(header, payload, jwt_config.signing_secret)
 
     jwt_auth = PikoJWTAuthenticator(

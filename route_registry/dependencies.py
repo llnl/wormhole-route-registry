@@ -126,7 +126,11 @@ class BaseJWTAuthenticator:
         This allows different authenticator instances to have different
         validation requirements (e.g., strict for oauth2-proxy, relaxed for users).
         """
-        options = {"sub": {"essential": True}, "leeway": self.leeway}
+        options = {
+            "sub": {"essential": True},
+            "exp": {"essential": True},
+            "leeway": self.leeway,
+        }
 
         # Optional issuer validation
         if iss := self.config.get("issuer"):

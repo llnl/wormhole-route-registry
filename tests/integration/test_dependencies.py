@@ -278,11 +278,15 @@ def a_piko_jwt(jwt_config, a_verified_route):
 
 
 @pytest.fixture
-def a_verified_route(make_route, a_domain):
+def a_verified_route(UOW, make_route, a_domain):
     """Create a verified route for testing."""
     from route_registry.models import VerificationStatus
 
-    return make_route(verification_status=VerificationStatus.VERIFIED, domain=a_domain)
+    route = make_route(verification_status=VerificationStatus.VERIFIED, domain=a_domain)
+    with UOW() as uow:
+        uow.route_repo.add(route)
+
+    return route
 
 
 @pytest.fixture
@@ -415,10 +419,23 @@ async def test_piko_jwt_authenticator_uses_in_memory_jwks(
 
 @pytest.mark.asyncio
 async def test_piko_jwt_authenticator_raises_401_for_unverified_route(
-    UOW, piko_jwt_config, jwt_config, a_piko_jwt, task_proxy
+    UOW, piko_jwt_config, jwt_config, make_route, a_domain, task_proxy
 ):
     """Test PikoJWTAuthenticator raises 401 for unverified routes."""
     from route_registry.models import VerificationStatus
+    from joserfc import jwt
+
+    # Create an unverified route and persist it
+    unverified_route = make_route(
+        verification_status=VerificationStatus.UNVERIFIED, domain=a_domain
+    )
+    with UOW() as uow:
+        uow.route_repo.add(unverified_route)
+
+    # Create JWT for the unverified route
+    header = {"alg": jwt_config.alg, "kid": jwt_config.active_kid}
+    payload = {"sub": unverified_route.id}
+    unverified_jwt = jwt.encode(header, payload, jwt_config.signing_secret)
 
     jwt_auth = PikoJWTAuthenticator(
         config=piko_jwt_config,
@@ -427,24 +444,24 @@ async def test_piko_jwt_authenticator_raises_401_for_unverified_route(
         task_proxy=task_proxy,
     )
 
-    with mock.patch.object(UOW, "__call__") as mock_uow:
-        mock_context = mock.MagicMock()
-        mock_route = mock.MagicMock()
-        mock_route.verification_status = VerificationStatus.UNVERIFIED
-        mock_context.__enter__.return_value.route_repo.get.return_value = mock_route
-        mock_uow.return_value = mock_context
-
-        with pytest.raises(HTTPException) as excinfo:
-            await jwt_auth(a_piko_jwt)
-        assert excinfo.value.status_code == status.HTTP_401_UNAUTHORIZED
-        assert "unverified route" in excinfo.value.detail.lower()
+    with pytest.raises(HTTPException) as excinfo:
+        await jwt_auth(unverified_jwt)
+    assert excinfo.value.status_code == status.HTTP_401_UNAUTHORIZED
+    assert "unverified route" in excinfo.value.detail.lower()
 
 
 @pytest.mark.asyncio
 async def test_piko_jwt_authenticator_raises_401_when_route_not_found(
-    UOW, piko_jwt_config, jwt_config, a_piko_jwt, task_proxy
+    UOW, piko_jwt_config, jwt_config, task_proxy
 ):
     """Test PikoJWTAuthenticator raises 401 when route doesn't exist."""
+    from joserfc import jwt
+
+    # Create JWT for non-existent route
+    header = {"alg": jwt_config.alg, "kid": jwt_config.active_kid}
+    payload = {"sub": "nonexistent-route-id"}
+    fake_jwt = jwt.encode(header, payload, jwt_config.signing_secret)
+
     jwt_auth = PikoJWTAuthenticator(
         config=piko_jwt_config,
         UOW=UOW,
@@ -452,14 +469,9 @@ async def test_piko_jwt_authenticator_raises_401_when_route_not_found(
         task_proxy=task_proxy,
     )
 
-    with mock.patch.object(UOW, "__call__") as mock_uow:
-        mock_context = mock.MagicMock()
-        mock_context.__enter__.return_value.route_repo.get.return_value = None
-        mock_uow.return_value = mock_context
-
-        with pytest.raises(HTTPException) as excinfo:
-            await jwt_auth(a_piko_jwt)
-        assert excinfo.value.status_code == status.HTTP_401_UNAUTHORIZED
+    with pytest.raises(HTTPException) as excinfo:
+        await jwt_auth(fake_jwt)
+    assert excinfo.value.status_code == status.HTTP_401_UNAUTHORIZED
 
 
 @pytest.mark.asyncio

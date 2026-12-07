@@ -289,6 +289,7 @@ def a_verified_route(make_route, a_domain):
 def task_proxy():
     """Create a mock task proxy for testing."""
     from unittest import mock
+
     return mock.MagicMock()
 
 
@@ -326,25 +327,23 @@ async def test_user_jwt_authenticator_fetches_remote_jwks(
 
 @pytest.mark.asyncio
 async def test_user_jwt_authenticator_raises_401_when_user_not_found(
-    UOW, user_jwt_config, mock_token_service_jwks, a_jwt
+    UOW, user_jwt_config, mock_token_service_jwks, jwt_config
 ):
     """Test UserJWTAuthenticator raises 401 when user doesn't exist in DB."""
+    # Create JWT for non-existent user
+    from joserfc import jwt
+
+    header = {"alg": jwt_config.alg, "kid": jwt_config.active_kid}
+    payload = {"sub": "nonexistent_user"}
+    fake_jwt = jwt.encode(header, payload, jwt_config.signing_secret)
+
     with mock.patch("route_registry.dependencies.requests") as mock_requests:
         mock_requests.get.return_value = mock_token_service_jwks
         jwt_auth = UserJWTAuthenticator(config=user_jwt_config, UOW=UOW)
 
-        with mock.patch.object(UOW, "__call__") as mock_uow:
-            from route_registry.store.repository import NotFound
-
-            mock_context = mock.MagicMock()
-            mock_context.__enter__.return_value.entity_repo.get_user.side_effect = (
-                NotFound("User not found")
-            )
-            mock_uow.return_value = mock_context
-
-            with pytest.raises(HTTPException) as excinfo:
-                await jwt_auth(a_jwt)
-            assert excinfo.value.status_code == status.HTTP_401_UNAUTHORIZED
+        with pytest.raises(HTTPException) as excinfo:
+            await jwt_auth(fake_jwt)
+        assert excinfo.value.status_code == status.HTTP_401_UNAUTHORIZED
 
 
 @pytest.mark.asyncio

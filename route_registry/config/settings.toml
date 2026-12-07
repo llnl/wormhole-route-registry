@@ -7,7 +7,7 @@ api_version = "v1"
 [default.auth]
 # Options: "base_auth", "authlib_oidc", "user_jwt", "local_dev"
 # Use "user_jwt" to enable JWT-based authentication (Phase 1 migration)
-auth_name = "authlib_oidc"  # Default to OAuth
+auth_name = "base_auth"  # Shipped default (does not authenticate)
 
 [default.auth.base_auth]
 

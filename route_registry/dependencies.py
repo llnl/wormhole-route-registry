@@ -283,22 +283,36 @@ class UserJWTAuthenticator(BaseJWTAuthenticator, BaseUserAuthDependency):
         # Fall back to parent's remote fetch
         return super().get_jwks()
 
-    async def __call__(
-        self, x_auth_request_access_token: Annotated[str, Header()]
-    ) -> User:
+    async def __call__(self, request: Request = None) -> User:
         """Performs JWT authentication and returns User.
 
         Args:
-            x_auth_request_access_token: JWT from header (oauth2-proxy convention)
+            request: FastAPI Request object (passed by TokenOrFallbackAuthenticator)
+                     or injected by FastAPI when used directly with Depends()
 
         Returns:
             Authenticated User object
 
         Raises:
-            HTTPException: If authentication fails
+            HTTPException: If authentication fails (401)
         """
+        # Extract JWT from header
+        # TokenOrFallbackAuthenticator passes Request; FastAPI injects it via Depends()
+        if request is None:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Missing authentication request",
+            )
+
+        token = request.headers.get("x-auth-request-access-token")
+        if not token:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Missing JWT in X-Auth-Request-Access-Token header",
+            )
+
         keyset = self.get_jwks()
-        claims = self._validate_jwt(x_auth_request_access_token, keyset)
+        claims = self._validate_jwt(token, keyset)
 
         with self.UOW() as uow:
             # Look up user by sub claim

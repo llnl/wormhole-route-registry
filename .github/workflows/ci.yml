@@ -72,3 +72,22 @@ jobs:
           DYNACONF_RABBITMQ__username: wormhole
           DYNACONF_RABBITMQ__password: wormhole
         run: uv run pytest -rs --cov --cov-report=term-missing
+
+  semgrep:
+    name: Semgrep
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build the semgrep image
+        run: docker build --quiet --tag semgrep .github/semgrep
+
+      # The image refuses to run unless the code is mounted at /src
+      # Migrations are excluded: their raw SQL is built from module constants. The
+      # Dockerfile carries nosemgrep comments until it gets a USER instruction
+      - name: Scan
+        run: docker run --rm --volume "$PWD:/src" --workdir /src semgrep semgrep scan --config p/default --metrics=off --disable-version-check --error --exclude alembic/versions

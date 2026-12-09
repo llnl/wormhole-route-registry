@@ -1,4 +1,4 @@
-.PHONY: sync-dev sync-prod lock lock-check build test run-dev listen-tasks \
+.PHONY: sync-dev sync-prod lock lock-check build test semgrep run-dev listen-tasks \
         jwks migrate openapi seed
 
 .NOTPARALLEL:
@@ -34,6 +34,10 @@ test-no-e2e: sync-dev
 
 test-e2e: sync-dev
 	uvx tox -- -m e2e
+
+semgrep:
+	docker build --quiet --tag semgrep .github/semgrep
+	docker run --rm --volume "$$PWD:/src" --workdir /src semgrep semgrep scan --config p/default --metrics=off --disable-version-check --error --exclude alembic/versions
 
 run-dev: seed
 	DYNACONF_AUTH__auth_name=$(AUTH_NAME) \

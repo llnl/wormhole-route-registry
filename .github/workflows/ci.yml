@@ -71,4 +71,4 @@ jobs:
         env:
           DYNACONF_RABBITMQ__username: wormhole
           DYNACONF_RABBITMQ__password: wormhole
-        run: uv run pytest -rs
+        run: uv run pytest -rs --cov --cov-report=term-missing

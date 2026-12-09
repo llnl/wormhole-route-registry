@@ -97,7 +97,7 @@ Important configuration groups include:
 Generate per-environment JWKS material rather than reusing local files:
 
 ```shell
-uv run route_registry generate-jwks --write-settings --overwrite
+uv run wormhole_route_registry generate-jwks --write-settings --overwrite
 ```
 
 This creates `jwks/private.pem`, `jwks/public.pem`, `jwks/kid.txt`, and a local
@@ -149,13 +149,13 @@ uv pip install -e .
 Run the API:
 
 ```shell
-uv run route_registry run --host localhost --port 5001
+uv run wormhole_route_registry run --host localhost --port 5001
 ```
 
 Run the Celery worker:
 
 ```shell
-uv run route_registry listen-tasks
+uv run wormhole_route_registry listen-tasks
 ```
 
 Run migrations:
@@ -167,7 +167,7 @@ uv run alembic upgrade head
 Generate OpenAPI:
 
 ```shell
-uv run route_registry openapi
+uv run wormhole_route_registry openapi
 ```
 
 ### Local Dev Authentication
@@ -238,12 +238,13 @@ A `Makefile` wraps the commands above:
 | --- | --- |
 | `make sync-dev` | Install the dev environment |
 | `make sync-prod` | Install from the lockfile, without dev dependencies |
-| `make test` | Run the test suite under tox |
+| `make lint` | Run the ruff checks |
+| `make tests` | Run the test suite |
 | `make seed` | Seed the local dev user |
 | `make run-dev` | Seed, then run the API with `local_dev` auth |
 | `make listen-tasks` | Run the Celery worker (needs RabbitMQ) |
 | `make migrate` | Apply alembic migrations |
-| `make jwks` | Generate local JWKS and `settings.local.toml` |
+| `make generate-jwks` | Generate local JWKS and `settings.local.toml` |
 | `make openapi` | Write `openapi.json` |
 | `make lock` / `make lock-check` | Regenerate / verify `uv.lock` |
 | `make build` | Build the wheel into `dist/` |
@@ -274,13 +275,13 @@ and `/api/stable`.
 Run lint checks:
 
 ```shell
-uvx tox -e lint
+make lint
 ```
 
 Run non-e2e tests:
 
 ```shell
-uvx tox -- -m "not e2e"
+uv run pytest -m "not e2e"
 ```
 
 Run the full suite with a coverage report:
@@ -294,13 +295,12 @@ Add `--cov-report=html` for a browsable report in `htmlcov/`.
 Run e2e tests:
 
 ```shell
-uv run route_registry generate-jwks --write-settings --overwrite
-uvx tox -- -m e2e
+uv run wormhole_route_registry generate-jwks --write-settings --overwrite
+uv run pytest -m e2e
 ```
 
 E2E tests need live supporting resources such as RabbitMQ and generated local
-JWKS/settings. Tox delegates to `pytest`, so specific tests can be selected with
-normal pytest arguments after `--`.
+JWKS/settings.
 
 ## Developer Notes
 

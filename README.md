@@ -277,6 +277,12 @@ Run lint checks:
 uvx tox -e lint
 ```
 
+Run the Semgrep scan CI runs (needs Docker and access to semgrep.dev):
+
+```shell
+make semgrep
+```
+
 Run non-e2e tests:
 
 ```shell

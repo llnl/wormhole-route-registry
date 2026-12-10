@@ -243,6 +243,7 @@ A `Makefile` wraps the commands above:
 | `make run-dev` | Seed, then run the API with `local_dev` auth |
 | `make listen-tasks` | Run the Celery worker (needs RabbitMQ) |
 | `make migrate` | Apply alembic migrations |
+| `make check-migrations` | Apply the migrations, then check them against the models |
 | `make jwks` | Generate local JWKS and `settings.local.toml` |
 | `make openapi` | Write `openapi.json` |
 | `make lock` / `make lock-check` | Regenerate / verify `uv.lock` |

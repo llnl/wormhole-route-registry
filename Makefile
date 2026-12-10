@@ -1,5 +1,5 @@
 .PHONY: sync-dev sync-prod lock lock-check build test run-dev listen-tasks \
-        jwks migrate openapi seed
+        jwks migrate check-migrations openapi seed
 
 .NOTPARALLEL:
 
@@ -52,6 +52,9 @@ generate-jwks:
 
 migrate:
 	uv run alembic upgrade head
+
+check-migrations: migrate
+	uv run alembic check
 
 openapi:
 	uv run wormhole_route_registry openapi

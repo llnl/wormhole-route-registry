@@ -296,8 +296,10 @@ def holepunch_client(config, holepunch_server):
 
 
 @pytest.fixture(scope="session")
-def task_queue(celery_app):
-    worker = celery_app.Worker()
+def task_queue(celery_app, task_proxy):
+    # The solo pool runs tasks in this process, so the engine built below is
+    # the one they use. A forked pool would copy it into every child
+    worker = celery_app.Worker(pool="solo")
 
     t = Thread(target=worker.start)
     t.start()
@@ -308,6 +310,8 @@ def task_queue(celery_app):
             raise
 
     wait_up()
+    # Builds the task's engine, and runs its create_all, before any test
+    _ = task_proxy.update_route.UOW
     yield
     celery_app.control.shutdown()
     t.join()

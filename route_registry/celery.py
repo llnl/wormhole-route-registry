@@ -96,6 +96,15 @@ def bind_tasks(app: Celery, config: dict):
     class UpdateTask(ConfigAwareTask):
         _name = "update_route"
         autoretry_for = (Exception,)
+        _UOW = None
+
+        @property
+        def UOW(self):
+            # One engine per worker process, built on first use. Building one per
+            # run would also re-run create_all on every task.
+            if self._UOW is None:
+                self._UOW = make_sql_uow(make_engine(self.db_config))
+            return self._UOW
 
     class WebhookTask(ConfigAwareTask):
         _name = "webhook_task"
@@ -103,10 +112,7 @@ def bind_tasks(app: Celery, config: dict):
 
     @app.task(base=UpdateTask, bind=True)
     def update_route(self: task, route_id: str, authz_path: str = ""):
-        engine = make_engine(self.db_config)
-        UOW = make_sql_uow(engine)
-
-        _update_route(UOW, route_id, self.authz_client, self.schema)
+        _update_route(self.UOW, route_id, self.authz_client, self.schema)
 
     @app.task(base=WebhookTask, bind=True)
     def notify_route_table_update(self: task):

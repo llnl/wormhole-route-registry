@@ -5,7 +5,9 @@ log_level = "DEBUG"
 api_version = "v1"
 
 [default.auth]
-auth_name = "base_auth"
+# Options: "base_auth", "authlib_oidc", "user_jwt", "local_dev"
+# Use "user_jwt" to enable JWT-based authentication (Phase 1 migration)
+auth_name = "base_auth"  # Shipped default (does not authenticate)
 
 [default.auth.base_auth]
 
@@ -26,6 +28,16 @@ max_age = 43200
 [default.auth.admin]
 secret = "secret"
 
+# JWT authentication for validating Token Service JWTs
+# (used when auth_name = "user_jwt")
+[default.auth.user_jwt]
+jwks_url = "http://localhost:5000/.well-known/jwks.json"  # Token Service JWKS
+leeway = 300
+jwks_cache_ttl = 300
+# Optional: issuer = "https://token-service.example.com"
+# Optional: audience = "wormhole-api"  # or ["api1", "api2"] for multiple
+
+# Piko JWT config for tunnel authentication (existing, unchanged)
 [default.auth.jwt]
 alg = "RS256"
 #lifespan in seconds

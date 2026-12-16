@@ -48,7 +48,7 @@ dev = [
     "Flask",
     "pytest",
     "pytest-asyncio",
-    "tox",
+    "ruff>=0.15.15",
     "jsonschema",
     "bcrypt",
     "pytest-cov>=7.1.0",
@@ -121,32 +121,6 @@ filename = "route_registry/__init__.py"
 filename = "Dockerfile"
 search = "project_version=\"{current_version}\""
 replace = "project_version=\"{new_version}\""
-
-[tool.tox]
-requires = ["tox>=4.19"]
-
-[tool.tox.env_run_base]
-description = "Run test under {base_python}"
-deps = [
-    "pytest",
-    "tenacity",
-    "jsonschema",
-    "bcrypt",
-    "Flask",
-    "pytest-asyncio",
-]
-commands = [["pytest", { replace = "posargs", extend = true }]]
-
-[tool.tox.env.lint]
-skip_install = true
-deps = ["ruff==0.9.7"]
-commands = [
-    ["ruff", "check", "route_registry"],
-    ["ruff", "check", "tests"],
-    ["ruff", "format", "--check", "route_registry"],
-    ["ruff", "format", "--check", "tests"],
-]
-
 
 [tool.alembic]
 

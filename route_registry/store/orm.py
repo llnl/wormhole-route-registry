@@ -11,6 +11,7 @@ from sqlalchemy import (
     TypeDecorator,
     URL,
     UniqueConstraint,
+    false,
 )
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import registry, relationship, sessionmaker, Session
@@ -59,7 +60,7 @@ user_table = Table(
     Column("id", ForeignKey("entity.id"), primary_key=True),
     Column("uid", String(128), unique=True, nullable=False),
     Column("duid", String(128)),
-    Column("is_admin", Boolean()),
+    Column("is_admin", Boolean(), nullable=False, server_default=false()),
 )
 group_table = Table(
     "group",

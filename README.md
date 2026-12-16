@@ -239,6 +239,7 @@ A `Makefile` wraps the commands above:
 | `make sync-dev` | Install the dev environment |
 | `make sync-prod` | Install from the lockfile, without dev dependencies |
 | `make lint` | Run the ruff checks |
+| `make semgrep` | Run the Semgrep scan (needs Docker) |
 | `make tests` | Run the test suite |
 | `make seed` | Seed the local dev user |
 | `make run-dev` | Seed, then run the API with `local_dev` auth |
@@ -276,6 +277,12 @@ Run lint checks:
 
 ```shell
 make lint
+```
+
+Run the Semgrep scan CI runs (needs Docker and access to semgrep.dev):
+
+```shell
+make semgrep
 ```
 
 Run non-e2e tests:

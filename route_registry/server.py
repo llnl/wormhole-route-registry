@@ -4,12 +4,13 @@ from attrs import define, field
 from fastapi_offline import FastAPIOffline
 from fastapi import APIRouter
 from fastapi.openapi.utils import get_openapi
+from joserfc.jwk import KeySet
 
 from . import __version__
 from .celery import TaskProxy
 from .dependencies import (
     AdminTokenAuthenticator,
-    JWTAuthenticator,
+    PikoJWTAuthenticator,
     TokenServiceAuthenticator,
     AuthenticatorFactory,
     TokenOrFallbackAuthenticator,
@@ -68,11 +69,20 @@ def make_app(UOW, config: dict, task_proxy: TaskProxy) -> FastAPIOffline:
     auth_config = config.get("AUTH", {})
     url_config = config.get("URL", {})
 
+    jwt_config = JWTConfig(auth_config["jwt"])
+
     authenticator_factory = AuthenticatorFactory()
     auth = authenticator_factory.make_authenticator(UOW, auth_config)
-    jwt_config = JWTConfig(auth_config["jwt"])
     admin_token_auth = AdminTokenAuthenticator(UOW)
-    jwt_auth = JWTAuthenticator(auth_config["jwt"], UOW, jwt_config, task_proxy)
+
+    # Piko JWT authenticator for tunnel authentication (always available)
+    piko_jwt_auth = PikoJWTAuthenticator(
+        config=auth_config["jwt"],
+        UOW=UOW,
+        jwks=KeySet.import_key_set(jwt_config.jwks.keys),
+        task_proxy=task_proxy,
+    )
+
     token_service_auth = TokenServiceAuthenticator(auth_config["token_service"], UOW)
     token_or_fallback_auth = TokenOrFallbackAuthenticator(token_service_auth, auth)
 
@@ -81,7 +91,10 @@ def make_app(UOW, config: dict, task_proxy: TaskProxy) -> FastAPIOffline:
     # import routers
     api_version = config["API_VERSION"]
     endpoints = [
-        Endpoint(api_version, make_jwt_router(jwt_auth, task_proxy, url_config)),
+        Endpoint(
+            api_version,
+            make_jwt_router(piko_jwt_auth, task_proxy, url_config, jwt_config),
+        ),
         Endpoint(
             api_version, make_well_known_router(jwt_config.jwks), prefix="", versions=[]
         ),

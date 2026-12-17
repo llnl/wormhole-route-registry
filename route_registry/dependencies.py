@@ -218,7 +218,6 @@ class PikoJWTAuthenticator(BaseJWTAuthenticator):
     def __hash__(self):
         return hash(self.__class__.__name__)
 
-
     def get_jwks(self) -> KeySet:
         """Get JWKS - always use in-memory jwks for Piko.
 
@@ -294,8 +293,9 @@ class UserJWTAuthenticator(BaseJWTAuthenticator, BaseUserAuthDependency):
         HTTP request while blocked waiting).
         """
         if self.jwks is not None:
+            logger.info("Using in-memory jwks")
             return self.jwks
-        # Fall back to parent's remote fetch
+        logger.info("Fetching jwks from remote")
         return super().get_jwks()
 
     async def __call__(self, request: Request = None) -> User:

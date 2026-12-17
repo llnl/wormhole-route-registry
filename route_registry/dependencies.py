@@ -274,10 +274,8 @@ class UserJWTAuthenticator(BaseJWTAuthenticator, BaseUserAuthDependency):
 
     def __attrs_post_init__(self):
         """Validate configuration at startup."""
-        # Call parent's post_init if not using in-memory jwks
         if self.jwks is None:
-            # Validate jwks_url is configured
-            if not self.jwks_url or self.jwks_url == "":
+            if not self.jwks_url:
                 raise ValueError(
                     "UserJWTAuthenticator requires 'jwks_url' in config when not using in-memory jwks. "
                     "Set auth.user_jwt.jwks_url in settings."

@@ -1,6 +1,7 @@
 import logging
 import requests
 
+from cachetools import TTLCache, cached
 from requests.exceptions import HTTPError, InvalidJSONError
 from functools import wraps
 from types import MethodType
@@ -25,7 +26,7 @@ from .services import (
     validate_admin_token,
     get_admin_token,
 )
-from .utils import get_local_username, timed_lru_cache
+from .utils import get_local_username
 
 logger = logging.getLogger(__name__)
 
@@ -146,10 +147,9 @@ class BaseJWTAuthenticator:
         return jwt.JWTClaimsRegistry(**options)
 
     def __attrs_post_init__(self):
-        """Attrs post init - wrap get_jwks with timed cache."""
-        wrapped = MethodType(
-            timed_lru_cache(self.jwks_cache_ttl)(self.__class__.get_jwks), self
-        )
+        """Attrs post init - wrap get_jwks with TTL cache."""
+        cache = TTLCache(maxsize=1, ttl=self.jwks_cache_ttl)
+        wrapped = MethodType(cached(cache)(self.__class__.get_jwks), self)
         object.__setattr__(self, "get_jwks", wrapped)
 
     def get_jwks(self) -> KeySet:

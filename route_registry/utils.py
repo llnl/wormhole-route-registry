@@ -1,7 +1,6 @@
 import base64
 import getpass
 import hashlib
-import pendulum
 from cryptography.hazmat.primitives.asymmetric.rsa import (
     generate_private_key as rsa_generate_private_key,
     RSAPublicKey,

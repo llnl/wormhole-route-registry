@@ -29,6 +29,7 @@ build:
 lint:
 	uv run ruff check route_registry tests
 	uv run ruff format --check route_registry tests
+	uv run deptry .
 
 tests: sync-dev
 	uv run pytest

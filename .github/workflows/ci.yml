@@ -38,6 +38,9 @@ jobs:
       - name: Check formatting
         run: uv run ruff format --check route_registry tests
 
+      - name: Check dependencies
+        run: uv run deptry .
+
   test:
     name: Test
     if: ${{ !github.event.pull_request.draft }}

@@ -238,7 +238,7 @@ A `Makefile` wraps the commands above:
 | --- | --- |
 | `make sync-dev` | Install the dev environment |
 | `make sync-prod` | Install from the lockfile, without dev dependencies |
-| `make lint` | Run the ruff checks |
+| `make lint` | Run the ruff and dependency checks |
 | `make tests` | Run the test suite |
 | `make seed` | Seed the local dev user |
 | `make run-dev` | Seed, then run the API with `local_dev` auth |

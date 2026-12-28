@@ -19,7 +19,7 @@ from urllib.parse import unquote
 from typing import Annotated
 
 from .celery import TaskProxy
-from .models import VerificationStatus, User, Route, AdminRole, AdminToken
+from .models import VerificationStatus, User, Route, AdminRole, AdminToken, AuthType
 from .store.repository import NotFound
 from .service.uow import BaseUOW
 from .services import (
@@ -339,6 +339,27 @@ class UserJWTAuthenticator(BaseJWTAuthenticator, BaseUserAuthDependency):
     def setup(self, app: FastAPI) -> None:
         """No setup needed for JWT auth (no middleware or routes required)."""
         pass
+
+
+@define(slots=False)
+class SessionJWTAuthenticator(UserJWTAuthenticator):
+    """UserJWTAuthenticator that only accepts JWTs issued for a login session.
+
+    Use for operations an access token must not perform, such as managing admin
+    tokens. JWTs without an `auth_type` claim are refused.
+    """
+
+    def __hash__(self):
+        return hash(self.__class__.__name__)
+
+    def _validate_jwt(self, token_string: str, keyset: KeySet) -> dict:
+        claims = super()._validate_jwt(token_string, keyset)
+        if claims.get("auth_type") != AuthType.SESSION:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="This operation requires a login session",
+            )
+        return claims
 
 
 def extract_uid(jwks: dict, bearer_jwt: str) -> str:

@@ -90,3 +90,17 @@ def test_user_endpoints_accept_either(client, make_headers, path, auth_type):
     resp = client.get(path, headers=make_headers(auth_type=auth_type))
 
     assert resp.status_code == 200
+
+
+def test_register_accepts_the_jwt_from_holepunch(
+    client, make_headers, a_persisted_domain
+):
+    """Holepunch swaps `wh`'s access token for a JWT before it gets here."""
+    resp = client.post(
+        "/api/v2/route",
+        headers=make_headers(auth_type="token"),
+        json={"name": "myroute"},
+    )
+
+    assert resp.status_code == 200
+    assert resp.json()["endpoint"]

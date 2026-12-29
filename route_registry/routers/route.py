@@ -77,7 +77,7 @@ def make_router(
 
     @router.post("")
     async def register(
-        user: Annotated[User, Depends(auth.token_auth)],
+        user: Annotated[User, Depends(auth)],
         route_data: RegistrationRequest,
     ) -> RegistrationResponse:
         try:

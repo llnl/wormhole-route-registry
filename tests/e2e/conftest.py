@@ -326,12 +326,14 @@ async def server(
         mock.patch(
             "route_registry.dependencies.extract_uid", new=extract_uid_mock_target
         ),
-        mock.patch(
+    ):
+        # Only needed while the app is built. This fixture lives for the whole session,
+        # so patching around the yield would leak the fake into every later test.
+        with mock.patch(
             "route_registry.server.AuthenticatorFactory",
             new=FakeAuthenticatorFactory,
-        ),
-    ):
-        server = make_server(UOW, config, task_proxy)
+        ):
+            server = make_server(UOW, config, task_proxy)
 
         t = Thread(target=server.run)
         t.start()

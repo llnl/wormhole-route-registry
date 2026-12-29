@@ -11,6 +11,7 @@ from .celery import TaskProxy
 from .dependencies import (
     AdminTokenAuthenticator,
     PikoJWTAuthenticator,
+    SessionJWTAuthenticator,
     TokenServiceAuthenticator,
     AuthenticatorFactory,
     TokenOrFallbackAuthenticator,
@@ -73,6 +74,11 @@ def make_app(UOW, config: dict, task_proxy: TaskProxy) -> FastAPIOffline:
 
     authenticator_factory = AuthenticatorFactory()
     auth = authenticator_factory.make_authenticator(UOW, auth_config)
+    if auth_config["auth_name"] == "user_jwt":
+        session_auth = SessionJWTAuthenticator(config=auth_config["user_jwt"], UOW=UOW)
+    else:
+        # These only ever authenticate an interactive login
+        session_auth = auth
     admin_token_auth = AdminTokenAuthenticator(UOW)
 
     # Piko JWT authenticator for tunnel authentication (always available)
@@ -107,13 +113,13 @@ def make_app(UOW, config: dict, task_proxy: TaskProxy) -> FastAPIOffline:
         ),
         Endpoint(
             api_version,
-            make_admin_user_router(UOW, auth, admin_token_auth),
+            make_admin_user_router(UOW, session_auth, admin_token_auth),
             public=False,
         ),
         Endpoint(
             api_version, make_admin_group_router(UOW, admin_token_auth), public=False
         ),
-        Endpoint(api_version, make_admin_token_router(UOW, auth), public=False),
+        Endpoint(api_version, make_admin_token_router(UOW, session_auth), public=False),
         Endpoint(
             api_version,
             make_legacy_list_router(UOW),

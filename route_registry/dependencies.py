@@ -266,10 +266,17 @@ class UserJWTAuthenticator(BaseJWTAuthenticator, BaseUserAuthDependency):
 
     Can use either remote JWKS (via get_jwks) or in-memory JWKS (via jwks parameter).
     In-memory JWKS avoids deadlock when validating self-issued tokens.
+
+    The JWT is read from the request header named by `header` in the config.
     """
 
     UOW: BaseUOW
     jwks: KeySet = field(default=None, kw_only=True)
+    header: str = field(kw_only=True)
+
+    @header.default
+    def _header(self):
+        return self.config.get("header", "x-token")
 
     def __attrs_post_init__(self):
         """Validate configuration at startup."""
@@ -319,11 +326,11 @@ class UserJWTAuthenticator(BaseJWTAuthenticator, BaseUserAuthDependency):
                 detail="Missing authentication request",
             )
 
-        token = request.headers.get("x-auth-request-access-token")
+        token = request.headers.get(self.header)
         if not token:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Missing JWT in X-Auth-Request-Access-Token header",
+                detail=f"Missing JWT in {self.header} header",
             )
 
         keyset = self.get_jwks()
@@ -599,8 +606,18 @@ class LocalDevAuthenticator(BaseUserAuthDependency):
         )
 
 
+def is_jwt(value: str) -> bool:
+    """Tell a JWT (three segments) from an access token (`id.secret`)."""
+    return value.count(".") == 2
+
+
 @define
 class TokenOrFallbackAuthenticator:
+    """Sends access tokens to Token Service and everything else to the fallback.
+
+    X-Token may carry either an access token or, from Holepunch, a JWT.
+    """
+
     token_auth: TokenServiceAuthenticator
     fallback_auth: BaseUserAuthDependency
 
@@ -610,7 +627,7 @@ class TokenOrFallbackAuthenticator:
     async def __call__(self, request: Request) -> User:
         x_token = request.headers.get("X-Token", "")
 
-        if x_token:
+        if x_token and not is_jwt(x_token):
             return await self.token_auth(x_token)
 
         return await self.fallback_auth(request)

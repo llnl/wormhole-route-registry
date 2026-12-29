@@ -12,7 +12,7 @@ from joserfc import jwt
 
 from route_registry.server import make_app
 
-HEADER = "x-auth-request-access-token"
+HEADER = "x-token"
 ADMIN = "/api/v1/admin"
 SESSION_ONLY = [
     ("POST", f"{ADMIN}/token", {"json": {"name": "a", "role": "ANY"}}),

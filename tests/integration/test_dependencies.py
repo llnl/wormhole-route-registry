@@ -8,6 +8,7 @@ from unittest import mock
 
 from fastapi import Depends, FastAPI, Request, HTTPException, status
 from fastapi.testclient import TestClient
+from starlette.datastructures import Headers
 from joserfc import jwt
 from joserfc.jwk import KeySet
 
@@ -225,12 +226,12 @@ def test_endpoint_401s_with_the_seed_hint_when_not_seeded(make_local_dev_client)
 # (UserJWTAuthenticator and PikoJWTAuthenticator)
 
 
-def make_request_with_jwt(jwt_token: str) -> Request:
+def make_request_with_jwt(jwt_token: str, header: str = "x-token") -> Request:
     """Helper to create a mock Request with JWT in header."""
     from unittest.mock import MagicMock
 
     request = MagicMock(spec=Request)
-    request.headers = {"x-auth-request-access-token": jwt_token}
+    request.headers = Headers({header: jwt_token})
     return request
 
 
@@ -375,6 +376,39 @@ async def test_user_jwt_authenticator_raises_401_on_invalid_jwt(
         with pytest.raises(HTTPException) as excinfo:
             await jwt_auth(make_request_with_jwt("invalid.jwt.token"))
         assert excinfo.value.status_code == status.HTTP_401_UNAUTHORIZED
+
+
+@pytest.mark.asyncio
+async def test_user_jwt_authenticator_reads_only_the_configured_header(
+    UOW, a_persisted_user, user_jwt_config, jwt_config, a_jwt
+):
+    jwt_auth = UserJWTAuthenticator(
+        config={**user_jwt_config, "header": "x-custom"},
+        UOW=UOW,
+        jwks=KeySet.import_key_set(jwt_config.jwks.keys),
+    )
+
+    user = await jwt_auth(make_request_with_jwt(a_jwt, "x-custom"))
+    assert user.uid == a_persisted_user.uid
+
+    with pytest.raises(HTTPException) as excinfo:
+        await jwt_auth(make_request_with_jwt(a_jwt, "x-token"))
+    assert excinfo.value.status_code == status.HTTP_401_UNAUTHORIZED
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "x_token,expected",
+    [("header.payload.signature", "fallback"), ("id.secret", "token_service")],
+)
+async def test_x_token_is_routed_by_credential_type(x_token, expected):
+    """Holepunch sends a JWT in the same header `wh` uses for access tokens."""
+    auth = TokenOrFallbackAuthenticator(
+        mock.AsyncMock(return_value="token_service"),
+        mock.AsyncMock(return_value="fallback"),
+    )
+
+    assert await auth(make_request_with_jwt(x_token)) == expected
 
 
 def test_user_jwt_authenticator_is_registered_in_factory():

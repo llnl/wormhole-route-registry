@@ -31,6 +31,7 @@ secret = "secret"
 # JWT authentication for validating Token Service JWTs
 # (used when auth_name = "user_jwt")
 [default.auth.user_jwt]
+header = "x-token"  # Request header carrying the JWT (Holepunch uses x-token)
 jwks_url = "http://localhost:5000/.well-known/jwks.json"  # Token Service JWKS
 leeway = 300
 jwks_cache_ttl = 300
